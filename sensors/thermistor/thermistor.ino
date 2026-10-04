@@ -15,7 +15,7 @@
 #include <math.h>
 
 
-#define SHOW_SERIAL  // Define to trace on serial port
+//#define SHOW_SERIAL  // Define to trace on serial port
 //#define NO_SENSOR    // For bit math tests 
 //#define ADC_POWERED_BY_PIN // A try to see if I can reduce power comsuption by switching ADC with a GPIO
 
@@ -48,7 +48,7 @@ bool boardOk = false;
 ///////////////////////////
 
 #define THERMISTOR_POWER_PIN    8
-#define THERMISTOR_CURRENT_UA   103.02 //30.89 // Constant current µA. Important to be well measured!!
+#define THERMISTOR_CURRENT_UA   30 //103.02 //30.89 // Constant current µA. Important to be well measured!!
 #define THERMISTOR_CURRENT_TIME 100
 
 // Calibrated table of temp/resistance thermistor curve
@@ -72,10 +72,10 @@ const float CURRENT_A = THERMISTOR_CURRENT_UA / 1e6; // Convert to amps
 // For 30uA generated with LM334 we are ok in first step. (0.0078125F)
 
 // Scale factor ADC
-float multiplier =  0.0625F ; //0.0078125F; 
+float multiplier =  0.0078125F; //0.0625F ; //0.0078125F; 
 
 // GAIN must be according to the FSR. Taken from the header Adafruit_ADS1X15.h
-adsGain_t THERMISTOR_ADC_GAIN = GAIN_TWO; //GAIN_SIXTEEN
+adsGain_t THERMISTOR_ADC_GAIN = GAIN_SIXTEEN; //GAIN_TWO; //GAIN_SIXTEEN
 
 // Storage type for sensor data
 typedef struct _SensorData
@@ -101,19 +101,23 @@ volatile uint8_t awakes = MAX_AWAKES; // 8, so first time in loop,we send inform
 volatile uint8_t maxAwakes = MAX_AWAKES; // This is increased if low voltage to save batery
 volatile uint8_t reset = 0; 
 
-// Battery limits to start saving power
-// This limits are very dependent on your HW
-/*
-#define VOLTAGE_HIGH    4099
-#define VOLTAGE_MEDIUM  4061//4050//4010
-#define VOLTAGE_LOW     4050 //4000//3959
-#define VOLTAGE_ULTRALOW  3995 // 3770//3950
-*/
+// Battery limits to start saving power (in solar recharged battery)
+// This limits are very dependent on your HW. For example,I use a diode to lower feeded voltage when 
+// with direct sun the solar panel can reach 5V. That's 600mV less, and as LED is there also with no
+// sun light at night, then battery feeds 3.7V - 0.6 = 3.1V at most anf that does not mean is depleted
 
+#define VOLTAGE_HIGH    3050 //3420 //4099
+#define VOLTAGE_MEDIUM  2950 //3360 //4061//4050//4010
+#define VOLTAGE_LOW     2800 //330S0 ////4050 //4000//3959
+#define VOLTAGE_ULTRALOW  2750 //3260 //3995 // 3770//3950
+
+/*
+Limits for another LiPO 
 #define VOLTAGE_HIGH    4510
 #define VOLTAGE_MEDIUM  4490//4050//4010
 #define VOLTAGE_LOW     4500 //4000//3959
 #define VOLTAGE_ULTRALOW  4490 // 3770//3950
+*/
 
 // States that match above battery limits
 #define POWER_STATE_HIGH    1  // 1*8*MAX_AWAKES sec -> aprox 8*8 = 1 min
@@ -212,7 +216,7 @@ unsigned long add_voltage_sample(unsigned long sample)
 // With this method, comsumption go from 90uA to 245uA !
 long readVcc() 
 {
-  //return (VOLTAGE_HIGH + 1); // Return this to stay in normal state
+  // return (VOLTAGE_HIGH + 1); // Return this to stay in normal state
  
   uint8_t copy =   (*(volatile uint8_t *)(0x7C));
   // Read 1.1V reference against AVcc
@@ -241,8 +245,8 @@ long readVcc()
 
   result = (high<<8) | low;
   //calibrate the Arduino by changing the number below so that the reading agrees with your multimeter
-  result = /*1125300L*/ /*1121208*/ /*1343398*/ /*1385122*/ /*1349475*/ 1408677 / result; // Calculate Vcc (in mV); 1125300 = 1.1*1024*1000 (2692/1125300 = 3220/x ->x = 3220*1125300/2692 = 4.01/4.790 = x/1346012 x = 
-  
+  result = /*1125300L*/ /*1121208*/ /*1343398*/ /*1385122*/ /*1349475*/ /*1408677*/ /*1422436 */ 1137948/ result; // Calculate Vcc (in mV); 1125300 = 1.1*1024*1000 (2692/1125300 = 3220/x ->x = 3220*1125300/2692 = 4.01/4.790 = x/1346012 x = 
+
   ADMUX = copy;
 /*
 1385122        x 
@@ -316,6 +320,10 @@ uint8_t get_power_state(unsigned long voltage)
 #ifdef SHOW_SERIAL
   Serial.println(str);
 #endif
+
+  // ignore real state, and stay always active so voltage can be sent
+  //state = POWER_STATE_HIGH;
+  //powerSaveLevel = 0;
 
   return state;
 }
@@ -400,7 +408,7 @@ public:
     return (f >= 0) ? (int32_t)(f + 0.5f) : (int32_t)(f - 0.5f);
   }
 
-  static void validateRuntime(const Value& v) {
+  static bool validateRuntime(const Value& v) {
     int32_t raw = (v.type == Float)
       ? roundFloat(v.floatValue * 100.0f)
       : v.intValue;
@@ -408,15 +416,26 @@ public:
     int32_t max = v.field.isSigned ? (1 << (v.field.bits - 1)) - 1 : (1 << v.field.bits) - 1;
     int32_t min = v.field.isSigned ? -(1 << (v.field.bits - 1)) : 0;
     if (raw < min || raw > max) 
-    {    
+    {
       Serial.print("⚠️ Value out of range: "); // Always print it
-      Serial.println(raw);      
+      Serial.println(raw);
+
+      return false;      
     }
+
+    return true;
   }
 
-  static uint32_t encode(const Value& v) 
+  static uint32_t encode(const Value& sendValue) 
   {
-    validateRuntime(v);
+    Value v = sendValue;
+
+    bool ret = validateRuntime(v);
+    if(!ret)
+    {
+      v.intValue = 0;
+      v.floatValue = 0.0;
+    }
 
     int32_t raw = (v.type == Float)
       ? roundFloat(v.floatValue * 100.0f)
@@ -711,7 +730,10 @@ float readThermistorTemperature()
   delay(100); 
 
   delay(THERMISTOR_CURRENT_TIME);
-  
+#ifdef SHOW_SERIAL
+  Serial.print("\nReading..."); 
+#endif
+
   adc0 = myAdc.readADC_Differential_0_1();
 /*
   myAdc.startADCReading(ADS1X15_REG_CONFIG_MUX_DIFF_0_1, false); //This jumps to 440uA
@@ -821,8 +843,13 @@ void setup()
 
   Serial.println("normal mode, 2x oversampling for all, filter off,");
   Serial.println("1000ms standby period");
-    
+  
+  long volts = readVcc();
+  Serial.print(" Voltage ");
+  Serial.print(volts);
   Serial.println();
+
+  readThermistorTemperature();
 #endif
 
   setup_wdt();
@@ -931,22 +958,8 @@ void loop()
 
   uint8_t level = powerSaveLevel;
 
-/*  
-  // Send the temperature, pressure and humidity with first 0x02 message.
-  // Definición de campos
-  Field tempF(14, true, Float);     // With sign, −20.00 to +50.00 Temp with 2 decimal
-  Field presF(8, true, Integer);    // With sign, −128 to +128 (1000 is substracted to pressure so we go from 872mb to 1128mb)
-  Field humF(7, false, Integer);    // No sign, 0% to 100%
+  // First message send temperatures
 
-  Field fields1[3] = { tempF, presF, humF };
-
-  // Pack into 32bit ulong
-  Value temp((float)T, tempF);
-  Value pres((int32_t)dat1.pressure, presF);
-  Value hum((int32_t)dat1.humidity, humF);
-
-  Value values1[3] = { temp, pres, hum };
-*/
   Field tempF(14, true, Float);     // −20.00 to +50.00 with 2 decimal
   Field tempSensorF(7, true, Integer);     // With sign, -20 to +50 no decimals=> -64/+64 => 6bit + 1bit for sign
   Field stateF(2, false, Integer);     // No sign,0 to 4. 2 bit
@@ -957,7 +970,7 @@ void loop()
 
   Value values1[3] = { temp, tempSensor, states };
 
-  // Pack it with msg id=3
+  // Pack it with msg id=0xF
   uint32_t data1 = MessagePacker::pack(0x0F, values1, 3);
   
   pinMode(RF_POWER_PIN, OUTPUT);
@@ -975,29 +988,12 @@ void loop()
   /// Second message ; Voltage,PowerState, temp
   /////////////////////////////////////////////////
 
-
   // Marker in graphs if we just come from a reboot
   if(bReboot)
   {
     level = 4;  // a momentary power state=4 should appear in graph just before reboot
     bReboot = false;    
   }
-
-/*
-  //unsigned long message = set_message2(0xD,avgVoltage,dat1.pressure,level);
-  Field voltageF(13, false, Integer);  // No sign,0 to 8192mV. Plenty of bits.
-  Field stateF(2, false, Integer);     // No sign,0 to 4. 2 bit
-  Field tempSensorF(7, true, Integer);     // With sign, -20 to +50 no decimals=> -64/+64 => 6bit + 1bit for sign
- 
-  Field fields2[3] = { voltageF, stateF, tempSensorF };
-
-  // Pack into 32bit ulong
-  Value volts((int32_t)avgVoltage, voltageF);
-  Value states((int32_t)level, stateF);
-  Value tempSensor((int32_t)dat1.temp, tempSensorF);
-
-  Value values2[3] = { volts, states, tempSensor };
-*/
  
   Field voltageF(13, false, Integer);  // No sign,0 to 8192mV. Plenty of bits.
   Field presF(8, true, Integer);    // −128 to +128
@@ -1009,7 +1005,7 @@ void loop()
   
   Value values2[3] = { volts, pres, hum};
   
-  // Pack it with id=4
+  // Pack it with id=0xE
   uint32_t data2 = MessagePacker::pack(0x0E, values2, 3);
 
   level = 0;
@@ -1030,15 +1026,16 @@ void loop()
   
   digitalWrite(RF_POWER_PIN, LOW);
 
-    //digitalWrite(11, LOW);
-    delay(delayTime); 
+  //digitalWrite(11, LOW);
+  delay(delayTime); 
     
-    //pinMode(BME_SCK, INPUT);
-    pinMode(BME_CS_BOARD, INPUT);
+  //pinMode(BME_SCK, INPUT);
+  pinMode(BME_CS_BOARD, INPUT);
    
   digitalWrite(5, LOW); // With this, goes from 445uA to 280uA
-    /* Re-enter sleep mode. */
-    enterSleep();
+  
+  /* Re-enter sleep mode. */
+  enterSleep();
 }
 
 // Get BME280 sensor values
