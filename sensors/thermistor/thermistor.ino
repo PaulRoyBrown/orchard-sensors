@@ -15,7 +15,7 @@
 #include <math.h>
 
 
-//#define SHOW_SERIAL  // Define to trace on serial port
+#define SHOW_SERIAL  // Define to trace on serial port
 //#define NO_SENSOR    // For bit math tests 
 //#define ADC_POWERED_BY_PIN // A try to see if I can reduce power comsuption by switching ADC with a GPIO
 
@@ -106,10 +106,10 @@ volatile uint8_t reset = 0;
 // with direct sun the solar panel can reach 5V. That's 600mV less, and as LED is there also with no
 // sun light at night, then battery feeds 3.7V - 0.6 = 3.1V at most anf that does not mean is depleted
 
-#define VOLTAGE_HIGH    3050 //3420 //4099
-#define VOLTAGE_MEDIUM  2950 //3360 //4061//4050//4010
-#define VOLTAGE_LOW     2800 //330S0 ////4050 //4000//3959
-#define VOLTAGE_ULTRALOW  2750 //3260 //3995 // 3770//3950
+#define VOLTAGE_HIGH    3890 //4060 //3050 //3420 //4099
+#define VOLTAGE_MEDIUM  3750 //3990 //2950 //3360 //4061//4050//4010
+#define VOLTAGE_LOW     3690 //3900 //2800 //330S0 ////4050 //4000//3959
+#define VOLTAGE_ULTRALOW 3600 //3890 // 2750 //3260 //3995 // 3770//3950
 
 /*
 Limits for another LiPO 
@@ -216,7 +216,7 @@ unsigned long add_voltage_sample(unsigned long sample)
 // With this method, comsumption go from 90uA to 245uA !
 long readVcc() 
 {
-  // return (VOLTAGE_HIGH + 1); // Return this to stay in normal state
+  //return (VOLTAGE_HIGH + 1); // Return this to stay in normal state
  
   uint8_t copy =   (*(volatile uint8_t *)(0x7C));
   // Read 1.1V reference against AVcc
@@ -245,7 +245,7 @@ long readVcc()
 
   result = (high<<8) | low;
   //calibrate the Arduino by changing the number below so that the reading agrees with your multimeter
-  result = /*1125300L*/ /*1121208*/ /*1343398*/ /*1385122*/ /*1349475*/ /*1408677*/ /*1422436 */ 1137948/ result; // Calculate Vcc (in mV); 1125300 = 1.1*1024*1000 (2692/1125300 = 3220/x ->x = 3220*1125300/2692 = 4.01/4.790 = x/1346012 x = 
+  result = /*1125300L*/ /*1121208*/ /*1343398*/ /*1385122*/ /*1349475*/ /*1408677*/ /*1422436 */ /*1137948*/ 1118582 / result; // Calculate Vcc (in mV); 1125300 = 1.1*1024*1000 (2692/1125300 = 3220/x ->x = 3220*1125300/2692 = 4.01/4.790 = x/1346012 x = 
 
   ADMUX = copy;
 /*
@@ -977,6 +977,9 @@ void loop()
   digitalWrite(RF_POWER_PIN, HIGH);
   mySwitch.send(data1, MSG_SIZE_BITS);
   
+  Serial.print(" Voltage ");
+  Serial.print(avgVoltage);
+  Serial.println();
 
 #ifdef SHOW_SERIAL 
   //show_bits_long(data);
@@ -1056,10 +1059,12 @@ SensorData getValues(Adafruit_BME280 &bme)
 #endif
     
   float pressure = bme.readPressure() / 100.0F;
+  float correctedSeaLevelPressure =
+    bme.seaLevelForAltitude(333.0, pressure);
 
 #ifdef SHOW_SERIAL   
   //Serial.print("Pressure = ");
-  Serial.print(pressure);
+  Serial.print(correctedSeaLevelPressure);
   Serial.print(" hPa");
   Serial.print("\t\t"); 
 #endif
@@ -1075,7 +1080,7 @@ SensorData getValues(Adafruit_BME280 &bme)
 
   dat.temp = (uint8_t)temp; //trunc(temp*100)/100;
   dat.humidity = (uint8_t)humidity;
-  dat.pressure = (pressure - 1000);
+  dat.pressure = (correctedSeaLevelPressure - 1000);
 
   return dat;
 #endif
