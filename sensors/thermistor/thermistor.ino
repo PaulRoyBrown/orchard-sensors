@@ -15,7 +15,7 @@
 #include <math.h>
 
 
-#define SHOW_SERIAL  // Define to trace on serial port
+//#define SHOW_SERIAL  // Define to trace on serial port
 //#define NO_SENSOR    // For bit math tests 
 //#define ADC_POWERED_BY_PIN // A try to see if I can reduce power comsuption by switching ADC with a GPIO
 
