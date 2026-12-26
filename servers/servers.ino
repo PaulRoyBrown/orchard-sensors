@@ -48,7 +48,7 @@ const uint8_t VALVE_CLOSE_PIN = 4;
 
 int32_t rfOldValue = 0;
 
-const uint32_t SERIAL_SPEED     = 115200; ///< Set the baud rate for Serial I/O
+const uint32_t SERIAL_SPEED = 115200; ///< Set the baud rate for Serial I/O
 
 // Test
 // Create AsyncWebServer object on port 80
@@ -63,11 +63,11 @@ struct Wifi
 };
 
 struct Wifi wifis[3] =
- {
+{
   { "WIFI_1","XXXXXXXXX","http://192.168.1.45:7020/file.bin"},
   { "WIFI_2", "XXXXXXXXXX","http://192.168.1.45:7020/file.bin"},
   { "WIFI_3","123456789","http://192.168.43.107:7020/file.bin"}
- };
+};
  
 // Tokens for ThingerIO obtained from online registration process
 // We have the devices "DeviceIdCasa" and "DeviceIdHuerto"
@@ -151,7 +151,6 @@ void tryConnect()
 
 unsigned long t = millis();
 unsigned long tm = t; 
-
 
 // TODO Group this variables instead of using globals
 int tempSonda = -1;
@@ -249,11 +248,22 @@ class FlowMeter {
 
     void updateFlowRate() {
         unsigned long currentTime = millis();
-        if (currentTime - previousTime >= measurementInterval) {
+        unsigned long elapsed = currentTime - previousTime;
+
+        if (elapsed >= measurementInterval) {
             previousTime = currentTime;
-            float frequency = pulseCount;
-            lastFlowRate = frequency / 6.6;  // Convert to liters per minute
+
+            // Read and reset pulse counter atomically
+            noInterrupts();
+            unsigned int pulses = pulseCount;
             pulseCount = 0;
+            interrupts();
+
+            // Calculate actual pulse frequency in Hz
+            float frequency = pulses * 1000.0f / elapsed;
+
+            // Convert frequency to liters per minute
+            lastFlowRate = frequency / 6.6f;
 
             // Store the new sample
             flowSamples[sampleIndex] = lastFlowRate;
@@ -263,8 +273,8 @@ class FlowMeter {
                 bufferFilled = true;  // Once we wrap around, we have enough samples
             }
 
-            // Liters per second, times the second
-            accumulated += (lastFlowRate / 60)* (measurementInterval / 1000);
+            // Calculate accumulated volume directly from pulse count
+            accumulated += pulses / (6.6f * 60.0f);
 
             // Compute average and standard deviation
             computeStatistics();
@@ -584,7 +594,7 @@ public:
     int32_t min = v.field.isSigned ? -(1 << (v.field.bits - 1)) : 0;
     if (raw < min || raw > max) 
     {    
-      Serial.print("⚠️ Value out of range: "); // Always print it
+      Serial.print("Value out of range: "); // Always print it
       Serial.println(raw);      
     }
   }
@@ -602,9 +612,9 @@ public:
 
     if (v.field.isSigned) 
     {
-      // Create mask with 1 in sign position
+      // Create a mask with 1 in sign position
       uint32_t signBit = (raw < 0) ? (1UL << (v.field.bits - 1)) : 0; 
-      // example for 5bit field: Generate 1UL << 5 = 0b00100000. Then, 0b00100000 - 1 = 0b00011111 is the value without sign 
+      // example for 5bit field: Generate 1UL << 5 = 0b00100000. Then, 1UL << 5 - 1 = 0b00011111 is the value without sign 
       uint32_t magnitude = (uint32_t)(abs(raw)) & ((1UL << (v.field.bits - 1)) - 1); 
       return signBit | magnitude;
     } 
@@ -707,7 +717,7 @@ public:
     Value values[4];
     unpack(packed, fields, values, count);
 
-    Serial.println("\n🔍 Message:");
+    Serial.println("\nMessage:");
     Serial.print("Header = ");
 
     //Serial.println((packed >> 30) & 0x03);
@@ -917,7 +927,7 @@ void loop()
     /// First message: temp Thremistor,temp BME280, power state
     ////////////////////////////////////////////////////////////////
      
-    Field tempF(14, true, Float);     // −20.00 to +50.00 with 2 decimal
+    Field tempF(14, true, Float);     // -20.00 to +50.00 with 2 decimal
     Field tempSensorF(7, true, Integer);  // -64 to 64
     Field stateF(2, false, Integer);     // No sign,0 to 4. 2 bit
 
@@ -959,7 +969,7 @@ void loop()
       /////////////////////////////////////////////////////////////
 
       Field voltageF(13, false, Integer);  // No sign,0 to 8192mV. Plenty of bits.
-      Field presF(8, true, Integer);    // −128 to +128
+      Field presF(8, true, Integer);    // -128 to +128
       Field humF(7, false, Integer);    // 0 to 100
 
       Field fields2[3] = { voltageF, presF, humF};
@@ -990,10 +1000,9 @@ void loop()
     {
       lastRf2Value = rfValue;
 
-      Field presF(7, true, Integer);    // −128 to +128
+      Field presF(7, true, Integer);    // -128 to +128
       Field tempSensorF(7, true, Integer);  
-      Field humF(7, false, Integer);    // 0 to 100
-      Field dummyF(7, false, Integer);    // 0 to 100
+      Field humF(7, false, Integer);      Field dummyF(7, false, Integer);    // 0 to 100
 
       Field fields3[4] = { dummyF, humF, tempSensorF, presF};
       Value values3[4];
@@ -1102,7 +1111,4 @@ void loop()
     return;
   }
 
-     
-
 } // of method loop()
-
